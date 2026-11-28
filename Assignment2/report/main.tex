@@ -1,0 +1,342 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{siunitx}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{float}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage[hidelinks]{hyperref}
+
+\graphicspath{{../plots/}{../figures/}}
+\setlength{\emergencystretch}{2em}
+\sisetup{detect-all, group-separator={\,}, group-minimum-digits=5}
+\captionsetup{font=small,labelfont=bf}
+\makeatletter\newcommand{\rowsinput}[1]{\@@input #1 }\makeatother
+\lstset{basicstyle=\ttfamily\footnotesize, columns=fixed, keepspaces=true, frame=single, breaklines=true}
+\newcommand{\todo}[1]{\textcolor{red}{[#1]}}
+
+\input{../results/macros.tex}
+
+\title{\textbf{Assignment 2 -- Interpolation and measured positions\\
+in a CNC milling operation}\\[4pt]
+\large Multi-Agent System for Smart Machining (ECIU micro-module, INSA Toulouse)}
+\author{Daniele Trisotto}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+A contour was milled in an aluminium block on a Sinumerik machine with a
+$\varnothing$\SI{4}{mm}, 3-teeth end mill, and the positions of the axes were recorded with
+the trace function of the CNC. The same program was then run a second time on the
+already machined slot, so without material removal. From the cutting parameters the feed
+velocity is $V_f=\Fnom$~mm/min with the nominal diameter, and $\Fcnc$~mm/min with the
+diameter stored in the tool table, which is the value actually measured. The feed velocity
+is split into its X and Y components for the seven trajectories of the contour, the
+measured positions are transformed from machine to piece coordinates with the G55 offset
+and the tool length, and the measured velocities are compared with the theoretical ones.
+In steady state the error is below \SI{0.05}{\percent} on both axes and the path stays
+within a few micrometres of the programmed contour, with and without machining. The only
+real difference between the two runs is at the beginning of the cut, where the velocity
+is much lower; my hypothesis is that the operator reduced the feed override with the knob.
+\end{abstract}
+
+% ===========================================================================
+\section{Context and data}
+% ===========================================================================
+The program \texttt{5ASM.MPF} was written with ShopMill on the machine. Figure~\ref{fig:cycle}
+shows the slot it produces. It contains:
+\begin{itemize}
+  \item the program header: work offset G55, block of $70\times\SI{63}{mm}$ centred on the
+        origin, top surface at $Z=0$, retraction plane $RP=\SI{50}{mm}$, safety distance
+        \SI{5}{mm}, down-cut;
+  \item \verb|$AN_SLTRACE=2| to start the trace and \verb|$AN_SLTRACE=1| to stop it;
+  \item a contour defined in the plane XY (lines and one arc);
+  \item a path milling cycle on this contour with the tool \texttt{FR\_2T\_D4}:
+        $f_z=\SI{0.05}{mm/tooth}$, $V_c=\SI{80}{m/min}$, no radius compensation (the
+        centre of the tool follows the contour), one single pass from $Z_0=0$ to
+        $Z_1=\SI{-2}{mm}$, vertical approach and retraction, machining direction
+        \emph{backward}.
+\end{itemize}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.5\textwidth]{machined_piece.jpg}
+  \caption{Machined piece: open slot, \SI{2}{mm} deep (photo from the assignment slides).}
+  \label{fig:cycle}
+\end{figure}
+
+The data needed for the change of coordinates were read on the machine
+(Figure~\ref{fig:offsets}): the G55 work offset and the length of the tool in the tool
+table. The tool table also gives 3 teeth and a diameter of \SI{4.070}{mm} for this tool.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.8\textwidth]{work_offsets.png}\\[3pt]
+  \includegraphics[width=0.8\textwidth]{tool_table.png}
+  \caption{Work offsets G54/G55 and tool table of the machine (tool 12, \texttt{FR\_2T\_D4}).}
+  \label{fig:offsets}
+\end{figure}
+
+\begin{table}[H]
+\centering
+\caption{Data used in the calculations.}
+\begin{tabular}{ll}
+\toprule
+Tool & \texttt{FR\_2T\_D4}, $D=\SI{4}{mm}$ (tool table: \SI{4.070}{mm}), $Z=3$ teeth \\
+Cutting parameters & $f_z=\SI{0.05}{mm/tooth}$, $V_c=\SI{80}{m/min}$, $a_p=\SI{2}{mm}$, slot ($a_e=D$) \\
+Work offset G55 & $X=\SI{-279.872}{mm}$, $Y=\SI{-272.170}{mm}$, $Z=\SI{-374.244}{mm}$ \\
+Tool length & $L=\SI{184.970}{mm}$ \\
+Material & aluminium \\
+Trace & sampling every \SI{4}{ms} (IPO cycle) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Two trace files are available:
+\begin{itemize}
+  \item \texttt{5ASM26\_milling.csv}: with machining;
+  \item \texttt{5ASM26\_No\_material\_Removal.csv}: same program, second run on the
+        machined slot, so without material removal.
+\end{itemize}
+Each one contains, for X, Y and Z:
+\begin{itemize}
+  \item \texttt{cmdProgPos}, the programmed position, in piece coordinates. In the files
+        this signal is the \emph{end point of the block being executed}: it jumps from one
+        point of the contour to the next and is not the interpolated position;
+  \item \texttt{measPos1}, the actual position measured by the encoder of each axis, in
+        machine coordinates;
+  \item the active power of the spindle (not used in this report).
+\end{itemize}
+The data were processed with a Python script (\texttt{src/analysis.py}). The velocities
+are obtained by differentiating the measured positions with respect to time (central
+differences, $\Delta t=\SI{4}{ms}$).
+
+% ===========================================================================
+\section{Feed velocity (question 1)}
+% ===========================================================================
+The spindle speed comes from the cutting speed and the feed velocity from the feed per
+tooth:
+\begin{equation}
+N=\frac{1000\,V_c}{\pi D},\qquad V_f=f_z\,Z\,N
+\end{equation}
+With the nominal diameter $D=\SI{4}{mm}$:
+\begin{equation}
+N=\frac{1000\cdot 80}{\pi\cdot 4}=\Nnom~\text{rpm},\qquad
+V_f=0.05\cdot 3\cdot \Nnom=\Fnom~\text{mm/min}
+\end{equation}
+The CNC computes the spindle speed with the diameter of the tool table,
+$D=\SI{4.070}{mm}$, which gives $N=\Ntab$~rpm and
+\begin{equation}
+V_f=0.05\cdot 3\cdot \Ntab=\Fcnc~\text{mm/min}
+\end{equation}
+This second value is the one measured on all the trajectories (Section~\ref{sec:err}),
+so it is used as reference in the rest of the report. The difference with the nominal
+value is $\FnomErr$~\%.
+
+The plunge to $Z=\SI{-2}{mm}$ is also done with $f_z=\SI{0.05}{mm/tooth}$
+(parameter FZ of the cycle), so with the same feed velocity.
+
+% ===========================================================================
+\section{Feed velocity in X and Y for each trajectory (question 2)}
+% ===========================================================================
+The machining direction of the cycle is \emph{backward}, so the contour is run from its
+last point to its first one: the tool goes down at $(-50, 0)$ and leaves the part at
+$(-40, -20)$. Both points are outside the block, which goes from $X=-35$ to
+$X=\SI{35}{mm}$. The contour has seven trajectories, called T1 to T7
+(Figure~\ref{fig:paths}, right). As there is one motor per axis, the CNC has to split the
+feed velocity into one velocity for each axis.
+
+For a straight line from $(x_s, y_s)$ to $(x_e, y_e)$ with length
+$\ell=\sqrt{\Delta x^2+\Delta y^2}$, the velocity is constant and has the direction of the
+line:
+\begin{equation}
+V_x=V_f\,\frac{\Delta x}{\ell},\qquad V_y=V_f\,\frac{\Delta y}{\ell}
+\end{equation}
+For the arc T2 (centre $(-20, 0)$, $R=\SI{10}{mm}$, run counter-clockwise because the
+programmed G2 is run backward), the velocity is tangent to the circle and changes
+direction continuously. With $\theta$ the angle of the tool position seen from the centre
+($\theta$ goes from \SI{180}{\degree} to \SI{270}{\degree}):
+\begin{equation}
+V_x=-V_f\sin\theta,\qquad V_y=V_f\cos\theta
+\label{eq:arc}
+\end{equation}
+so $V_x$ goes from 0 to $V_f$ and $V_y$ from $-V_f$ to 0. In this case both axes are
+interpolated together at every cycle, with a variable velocity.
+
+\begin{table}[H]
+\centering
+\caption{Trajectories of the contour (piece coordinates, mm) and theoretical velocities
+for $V_f=\Fcnc$~mm/min on every trajectory. T2 is an arc of radius \SI{10}{mm}
+(centre $(-20,0)$): its components change along the arc with the laws of
+Eq.~\eqref{eq:arc}, the table gives the values at the start and at the end.}
+\small
+\begin{tabular}{lccccccc}
+\toprule
+ & Start & End & Type & Length [mm] & $V_x$ [mm/min] & $V_y$ [mm/min] & Time [s] \\
+\midrule
+\rowsinput{../results/trajectories_rows.tex}
+\bottomrule
+\end{tabular}
+\end{table}
+
+When only one coordinate changes (T1, T3, T4, T7) one motor does all the work and the
+other one must stay still. On the inclined lines T5 and T6 the two motors move together at
+the same time with a constant ratio ($V_y/V_x=-1/2$ for T5, $1$ for T6). The total time of
+the contour at constant feed would be \Tth~s.
+
+% ===========================================================================
+\section{From machine coordinates to piece coordinates (question 3)}
+% ===========================================================================
+The encoders measure the position of the axes with respect to the origin of the machine
+(OM). The program is written with respect to the origin of the piece (OP), defined by
+G55. In Z the machine position refers to the spindle nose, so the tool length must also be
+taken into account to get the position of the tool tip. The transformation is:
+\begin{equation}
+X_P=X_M-X_{G55},\qquad Y_P=Y_M-Y_{G55},\qquad Z_P=Z_M-Z_{G55}-L
+\end{equation}
+For example, at the start of the trace without machining the encoders read
+$X_M=-319.872$, $Y_M=-292.170$ and $Z_M=\SI{-139.272}{mm}$, which gives
+\begin{align*}
+X_P&=-319.872-(-279.872)=\SI{-40.000}{mm}\\
+Y_P&=-292.170-(-272.170)=\SI{-20.000}{mm}\\
+Z_P&=-139.272-(-374.244)-184.970=\SI{50.002}{mm}
+\end{align*}
+i.e.\ the end point of the contour at the retraction plane $RP=50$, which is exactly the
+programmed position recorded at the same instant. At the start of the milling trace the
+tool is far from the part, at $(-499.001, -0.999, 0.002)$ in machine coordinates, and the
+transformation gives $(-219.129, 271.171, 189.276)$, again equal to the programmed position
+$(-219.129, 271.171, 189.274)$ within \SI{2}{\micro m}.
+This check confirms the offsets and the tool length.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.9\textwidth]{paths.png}
+  \caption{Left: measured positions in machine coordinates (with machining the trace
+  starts far from the part). Right: measured path at $Z=\SI{-2}{mm}$ after the
+  transformation, on top of the programmed contour.}
+  \label{fig:paths}
+\end{figure}
+
+After the transformation the two measured paths are on top of the programmed contour and
+of each other: at this scale no difference can be seen.
+
+% ===========================================================================
+\section{Percent error in X and Y (question 4)}
+\label{sec:err}
+% ===========================================================================
+Each sample at $Z=\SI{-2}{mm}$ is assigned to a trajectory using the programmed
+position, which changes when a new block starts. Figure~\ref{fig:vel} compares the measured
+velocities with the theoretical ones of question 2.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{velocity_xy.png}
+  \caption{Measured velocity of the X and Y axes and theoretical velocity, with machining
+  (top) and without machining (bottom).}
+  \label{fig:vel}
+\end{figure}
+
+The percent error is computed for each trajectory and each axis on the steady part of the
+trajectory (feed reached, i.e.\ $|V|>0.98\,V_f$, the first and last \SI{0.05}{s} are not
+used):
+\begin{equation}
+e_x=\frac{\overline{V}_{x,meas}-V_{x,th}}{|V_{x,th}|}\cdot 100,\qquad
+e_y=\frac{\overline{V}_{y,meas}-V_{y,th}}{|V_{y,th}|}\cdot 100
+\end{equation}
+When the theoretical component is zero the percent error has no meaning (``--'' in the
+table); in this case the error is given by the distance between the measured position
+and the programmed line. For the arc, the theoretical velocity is computed at each sample
+from the measured angle $\theta$ and the mean difference is divided by $V_f$.
+
+\begin{table}[H]
+\centering
+\caption{Percent error of the velocity in X and Y, largest distance between the measured
+path and the programmed trajectory (steady part), and duration of each trajectory.
+M = with machining, A = without machining (air).}
+\small
+\begin{tabular}{lcccccccccc}
+\toprule
+ & \multicolumn{2}{c}{$e_x$ [\%]} & \multicolumn{2}{c}{$e_y$ [\%]} & \multicolumn{2}{c}{Path dev. [\si{\micro m}]} & \multicolumn{3}{c}{Duration [s]} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(lr){6-7}\cmidrule(lr){8-10}
+ & M & A & M & A & M & A & M & A & theory \\
+\midrule
+\rowsinput{../results/errors_rows.tex}
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{errors.png}
+  \caption{Percent error of the feed velocity in X and Y for each trajectory.}
+  \label{fig:errbar}
+\end{figure}
+
+\begin{itemize}
+  \item \textbf{Steady state.} On every trajectory the error is below
+        \SI{0.05}{\percent} in X and in Y, i.e.\ less than \SI{0.5}{mm/min}. The values
+        are of the order of the noise of the differentiation and they have the same size
+        with and without machining. On the lines, the axis that should not move really
+        stays still, and the measured path is within \SI{2}{\micro m} of the programmed
+        line. Including the corners, the largest distance between the measured path and the
+        contour is \DevCornerMill~\si{\micro m} in both runs.
+  \item \textbf{Corners.} At every change of direction the CNC slows down one axis and
+        accelerates the other (Figure~\ref{fig:vel}), so that the tool follows the corner
+        without leaving the path. Because of this, each trajectory lasts about
+        \SIrange{0.03}{0.05}{s} more than the theoretical time $\ell/V_f$. The behaviour at
+        the corners is the same in the two runs.
+  \item \textbf{Arc.} The two axes follow the sine and cosine laws of question 2 very
+        well, in both runs (mean error below \SI{0.05}{\percent} of $V_f$).
+  \item \textbf{Beginning of the cut (with machining only).} The plunge and the first
+        trajectory T1 are much slower in the milling run. During the plunge the Z velocity
+        is \VzA, then \VzB\ and \VzC~mm/min, i.e.\ \VzAPct, \VzBPct\ and \VzCPct~\% of
+        \Fcnc~mm/min, so the plunge takes \TplungeMill~s instead of \TplungeAir~s. On T1
+        the X axis moves at \VxSlow~mm/min (\VxSlowPct~\%), stops for about \Tstop~s at
+        $X=\Xstop$~mm and then increases step by step to the full feed. This is why T1
+        lasts 4.23~s with machining and only 1.32~s without. The program is the same in the
+        two runs, so I suppose that these steps come from the feed override knob, turned by
+        the operator to approach the part carefully before the first contact. If this is
+        the case it is not an error of the machine: once the velocity is back at 100~\%, the
+        T1 velocity is the same as in the other run.
+\end{itemize}
+
+% ===========================================================================
+\section{Conclusions (question 5)}
+% ===========================================================================
+\begin{itemize}
+  \item The feed velocity has to be computed with the diameter stored in the tool table,
+        because the CNC uses it for the spindle speed: $V_f=\Fcnc$~mm/min instead of
+        \Fnom~mm/min with the nominal diameter ($\FnomErr$~\%).
+  \item The coordinates recorded by the CNC are not all in the same frame: the
+        programmed position is in piece coordinates, the encoder position in machine
+        coordinates. The G55 offset and the tool length are enough to put them in the same
+        frame, and the result was checked on the points where the tool is at rest.
+  \item The interpolation and the position control of the machine are very accurate for
+        this operation: in steady state the velocity of each axis is the theoretical one
+        within \SI{0.05}{\percent}, and the path stays within a few micrometres of the
+        contour, also at the corners where the CNC adapts the velocities of the two
+        motors.
+  \item Machining does not change the result. The cut is light (aluminium, slot
+        $\varnothing 4\times\SI{2}{mm}$, $\approx\MRR$~mm\textsuperscript{3}/s), so the
+        cutting forces are very small compared to the stiffness of the axes and their
+        servo control compensates them without any visible error.
+  \item The only difference between the two runs is the low velocity during the plunge
+        and the first trajectory of the milling run. My hypothesis is that the operator
+        reduced the feed override with the knob. With a CNC trace this kind of event is easy
+        to detect, which is useful to monitor the real cycle time.
+\end{itemize}
+
+% ===========================================================================
+\section{Comparison with the INSA students (question 6)}
+% ===========================================================================
+
+\end{document}
