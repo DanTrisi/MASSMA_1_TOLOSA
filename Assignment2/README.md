@@ -16,4 +16,4 @@ Figures from the slides are in `figures/`.
 
 Main values: Vf = 954.9 mm/min with D = 4 mm, 938.5 mm/min with D = 4.070 mm (tool table, measured); G55 = (-279.872, -272.170, -374.244), tool length 184.970 mm; steady-state velocity error < 0.05 % in X and Y, path within 3 µm, same with and without machining; much lower velocity at the start of the milling run (probably the feed override, reduced by the operator).
 
-Question 6 (comparison with the INSA student) has only its title, to be written after the discussion.
+Question 6: the INSA students were contacted by email but did not answer before the deadline, as written in the report. Appendix A links this folder on GitHub.

@@ -35,7 +35,7 @@ in a CNC milling operation}\\[4pt]
 
 \begin{abstract}
 A contour was milled in an aluminium block on a Sinumerik machine with a
-$\varnothing$\SI{4}{mm}, 3-teeth end mill, and the positions of the axes were recorded with
+$\varnothing$\SI{4}{mm}, 3-tooth end mill, and the positions of the axes were recorded with
 the trace function of the CNC. The same program was then run a second time on the
 already machined slot, so without material removal. From the cutting parameters the feed
 velocity is $V_f=\Fnom$~mm/min with the nominal diameter, and $\Fcnc$~mm/min with the
@@ -116,7 +116,8 @@ Each one contains, for X, Y and Z:
         machine coordinates;
   \item the active power of the spindle (not used in this report).
 \end{itemize}
-The data were processed with a Python script (\texttt{src/analysis.py}). The velocities
+The data were processed with a Python script (\texttt{src/analysis.py}, available on
+GitHub, see Appendix~\ref{app:code}). The velocities
 are obtained by differentiating the measured positions with respect to time (central
 differences, $\Delta t=\SI{4}{ms}$).
 
@@ -338,5 +339,49 @@ M = with machining, A = without machining (air).}
 % ===========================================================================
 \section{Comparison with the INSA students (question 6)}
 % ===========================================================================
+As an ECIU student I wrote this report alone. To answer this question I contacted by
+email the two INSA students of my group, asking for a short call or, if they had no time, for their main
+results (feed velocity and percent error in X and Y) to compare them with mine.
+I did not receive an answer before the deadline, so the comparison of the methodology and
+of the results could not be done. If they send me their results later, I will be happy to
+compare them with the ones of this report.
+
+% ===========================================================================
+\appendix
+\section{Python code: where to find it and how to run it}\label{app:code}
+% ===========================================================================
+\paragraph{Repository.} The code, the data and this report are in the folder
+\texttt{Assignment2} of
+\begin{center}
+\url{https://github.com/DanTrisi/MASSMA_1_TOLOSA/tree/master/Assignment2}
+\end{center}
+\begin{lstlisting}
+src/analysis.py     # the whole analysis: reading of the traces, change of
+                    # coordinates, velocities, segmentation in trajectories,
+                    # percent errors, figures and tables of this report
+data/               # program 5ASM.MPF and the two Sinumerik traces (CSV, XML)
+figures/            # screenshots and photo from the assignment slides
+plots/              # figures of this report, as produced by the code
+results/            # tables and values of this report, as produced by the code
+report/             # LaTeX source of this report
+\end{lstlisting}
+
+\paragraph{Requirements.} Python 3.10 or newer with \texttt{numpy}, \texttt{pandas} and
+\texttt{matplotlib}:
+\begin{lstlisting}
+pip install numpy pandas matplotlib
+\end{lstlisting}
+
+\paragraph{Run.} Download the repository (\emph{Code} $\rightarrow$ \emph{Download ZIP}
+on GitHub, or \texttt{git clone}) and run the script:
+\begin{lstlisting}
+git clone https://github.com/DanTrisi/MASSMA_1_TOLOSA.git
+cd MASSMA_1_TOLOSA/Assignment2
+python src/analysis.py
+\end{lstlisting}
+The script writes the figures in \texttt{plots/} and the values used in the text and in
+the tables in \texttt{results/} (\texttt{macros.tex}, \texttt{trajectories\_rows.tex},
+\texttt{errors\_rows.tex}, \texttt{tables.json}). The report is then compiled from
+\texttt{report/} with \texttt{pdflatex main.tex}.
 
 \end{document}
